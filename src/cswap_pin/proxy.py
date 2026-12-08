@@ -22601,7 +22601,7 @@ def _switch_off_walled_account(
                     _log_lifecycle(
                         "429 on /v1/messages — debounced repeat of wall reset="
                         f"{reset.decode('latin1', 'replace')}, relaying "
-                        f"{'a 401' if ok else 'the 429 with headers stripped'}"
+                        f"{'a 401' if ok else 'the 429'}"
                     )
                     return ok
                 _log_lifecycle(
@@ -22652,7 +22652,7 @@ def _switch_off_walled_account(
                         "429 on /v1/messages — this session already had its "
                         "bearer converted for wall reset="
                         f"{reset.decode('latin1', 'replace')}, relaying the "
-                        "429 with headers stripped rather than repeat the "
+                        "429 rather than repeat the "
                         "401 with nothing changed"
                     )
                     return False
@@ -22781,8 +22781,7 @@ def _switch_off_walled_account(
         except Exception as exc:  # noqa: BLE001 — never let this break the relay
             _log_lifecycle(
                 f"429 on /v1/messages — the at-limit switch raised "
-                f"{exc.__class__.__name__}, relaying the 429 with headers "
-                f"stripped"
+                f"{exc.__class__.__name__}, relaying the 429"
             )
             _fleet_exhausted_until = 0.0
             _remember_walled_switch(key, False, cap_epoch)
@@ -22838,7 +22837,7 @@ def _switch_off_walled_account(
                 "429 on /v1/messages — switch landed but the host did not "
                 "validate the landing credential "
                 f"(validated {'absent' if validated is None else validated}), "
-                "relaying the 429 with headers stripped"
+                "relaying the 429"
             )
         else:
             _log_lifecycle(
@@ -22849,7 +22848,7 @@ def _switch_off_walled_account(
                 f"{result.get('switched') if result else None} needsLogin="
                 f"{result.get('needsLogin') if result else None} "
                 f"reason={result.get('reason') if result else None}, "
-                f"relaying the 429 with headers stripped"
+                f"relaying the 429"
             )
         _remember_walled_switch(key, ok, cap_epoch)
         return ok
@@ -23142,6 +23141,15 @@ def _relay_response(
                 # relayed as-is.
                 _fleet_reset = min(
                     _fleet_reset, time.time() + _EXHAUSTED_RESET_CAP_S)
+    # If an alternate account could not be confirmed, the upstream rejection
+    # and reset are still authoritative for this request's credential. Keep
+    # them so quota-aware clients can park instead of retrying an opaque 429.
+    if (_wall_relay and _fleet_reset is None and _own_reset is not None
+            and math.isfinite(_own_reset) and _own_reset > time.time()
+            and any(line.partition(b":")[0].lower() == b"anthropic-ratelimit-unified-status"
+                    and line.partition(b":")[2].strip().lower() == b"rejected"
+                    for line in lines[1:])):
+        _wall_relay = False
     if _walled_401:
         if _TRACE is not None:
             _TRACE.write(

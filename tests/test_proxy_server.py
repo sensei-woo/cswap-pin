@@ -17545,6 +17545,16 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
         assert self.SHOULD_RETRY not in got, got
         assert self.UNIFIED_STATUS not in got, got
 
+    def case_unavailable_usage_preserves_a_confirmed_upstream_quota_reset(self, monkeypatch):
+        self._wire(monkeypatch, switched=False, reason="usage-unavailable")
+        monkeypatch.setattr(type(self), "UNIFIED_STATUS", b"anthropic-ratelimit-unified-status: rejected")
+        claim = b"anthropic-ratelimit-unified-representative-claim: seven_day\r\n"
+        for _ in range(2):
+            got = self._relay(extra_headers=claim)
+            assert got.startswith(b"HTTP/1.1 429")
+            assert got.count(self.RESET_HEADER) == 1
+            assert self.UNIFIED_STATUS in got and claim in got
+
     def case_zero_argument_usage_entries_relay_the_exhausted_reset(self, monkeypatch):
         reset = int(time.time()) + 90
         self._wire(monkeypatch, switched=False, legacy_entries=True,
@@ -18931,7 +18941,7 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
         assert self.RETRY_AFTER not in got, got[:80]
         assert sum(
             "did not validate the landing credential (validated absent), "
-            "relaying the 429 with headers stripped" in m for m in logged
+            "relaying the 429" in m for m in logged
         ) == 1, logged
         second = self._relay()
         assert second.startswith(b"HTTP/1.1 429"), second[:40]
@@ -18953,7 +18963,7 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
         assert self.RETRY_AFTER not in got, got[:80]
         assert sum(
             "did not validate the landing credential (validated False), "
-            "relaying the 429 with headers stripped" in m for m in logged
+            "relaying the 429" in m for m in logged
         ) == 1, logged
         second = self._relay()
         assert second.startswith(b"HTTP/1.1 429"), second[:40]
