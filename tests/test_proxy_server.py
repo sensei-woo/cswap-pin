@@ -17288,7 +17288,7 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
               validated=True, before=None, live_token=None, usage=None,
               snap=None, live_num="1", entry_walled=False,
               record_usage_headers=None, fleet=None, disabled=None,
-              reason="candidates-exhausted"):
+              reason="candidates-exhausted", legacy_entries=False):
         """Stub claude_swap's switcher so no real account store is touched.
 
         ``validated=None`` omits the key entirely (an older cswap that never
@@ -17385,6 +17385,11 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
                 entries[num] = types.SimpleNamespace(
                     decision_value=(lambda u: (lambda models=(): u))(fusage),
                     walled=False)
+            if legacy_entries:
+                def legacy_reader(value):
+                    return lambda: value
+                for entry in entries.values():
+                    entry.decision_value = legacy_reader(entry.decision_value())
             return entries
 
         _attrs = dict(
@@ -17539,6 +17544,14 @@ class TestA429OnMessagesBecomesA401OnceCswapHasWalledTheAccount:
         assert self.RETRY_AFTER not in got, got
         assert self.SHOULD_RETRY not in got, got
         assert self.UNIFIED_STATUS not in got, got
+
+    def case_zero_argument_usage_entries_relay_the_exhausted_reset(self, monkeypatch):
+        reset = int(time.time()) + 90
+        self._wire(monkeypatch, switched=False, legacy_entries=True,
+                   fleet={"6": {"five_hour": {"pct": 100.0}, "_reset_ts": reset}})
+        got = self._relay()
+        assert got.startswith(b"HTTP/1.1 429")
+        assert f"anthropic-ratelimit-unified-reset: {reset}\r\n".encode() in got
 
     def case_an_all_provable_fleet_reset_relays_uncapped_even_days_out(
         self, monkeypatch,

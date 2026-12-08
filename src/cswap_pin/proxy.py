@@ -22278,6 +22278,16 @@ def _live_account_slot() -> str | None:
         return None
 
 
+def _all_model_usage(entry):
+    """Older hosts return all windows from a zero-argument reader.
+    Both callers apply the same model filter to the returned windows.
+    """
+    read = entry.decision_value
+    if not inspect.signature(read).parameters:
+        return read()
+    return read(("all",))
+
+
 def _live_account_headroom(num: str) -> float | None:
     """Headroom, in percent, of slot ``num``, which is the live one.
 
@@ -22319,7 +22329,7 @@ def _live_account_headroom(num: str) -> float | None:
         entry = sw.usage_entries_by_account(fetch={num})[num]
         if getattr(entry, "walled", False):
             return 0.0
-        usage = entry.decision_value(("all",))
+        usage = _all_model_usage(entry)
         # `relevant_windows` answers [] for anything that is not a window dict,
         # so a sentinel string and a None reading fail this test too.
         if not {"5h", "7d"} <= {
@@ -22420,7 +22430,7 @@ def _fleet_earliest_provable_reset() -> tuple[float | None, bool]:
         for num, entry in sw.usage_entries_by_account(fetch=set()).items():
             if sw.is_account_disabled(num):
                 continue
-            usage = entry.decision_value(("all",))
+            usage = _all_model_usage(entry)
             if not isinstance(usage, dict):
                 continue
             if not any(pct >= 100.0 for _, pct, _ in
