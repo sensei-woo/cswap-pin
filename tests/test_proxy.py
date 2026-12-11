@@ -32660,3 +32660,31 @@ class TestDaemonExecutableName:
             assert pp._daemon_executable() == str(exe)
         finally:
             os.chmod(bindir, 0o700)
+
+
+def test_the_artifacts_mcp_server_asks_as_the_pinned_account():
+    """Claude Code 2.1.341 publishes artifacts through `/api/artifacts/mcp`;
+    unpinned, a publish lands on the active account (Oracle, 2026-12-11)."""
+    from cswap_pin.proxy import is_artifact_route, is_pinned_route
+
+    ticket = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
+    cases = [
+        ("/api/artifacts/mcp", True),
+        ("/api/artifacts/mcp?x=1", True),
+        (f"/api/artifacts/mcp/upload/{ticket}", True),
+        (f"/api/artifacts/mcp/upload/{ticket}?x=1", True),
+        (f"/api/artifacts/mcp/pre-publish/{ticket}", True),
+        ("/api/artifacts/mcpX", False),
+        ("/api/artifacts/mcp/upload/", False),
+        ("/api/artifacts/mcp/upload/a/b", False),
+        ("/api/artifacts/mcp/other/a", False),
+        ("/api/artifacts", False),
+        ("/v1/messages", False),
+    ]
+    for path, want in cases:
+        assert is_pinned_route(path) is want, path
+        assert is_artifact_route(path) is want, path
+    # The rows it sits beside are unchanged.
+    assert is_pinned_route("/api/frame/deploy/direct") is True
+    assert is_artifact_route("/api/frame/deploy/direct") is True
+    assert is_artifact_route("/api/oauth/files/x/content") is True

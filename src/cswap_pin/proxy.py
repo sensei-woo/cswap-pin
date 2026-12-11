@@ -3628,6 +3628,23 @@ _POLICY_REFUSED = ("the pinned token was refused ({code}) on the org-policy "
                    "question; no other account answers it")
 
 
+# THE ARTIFACTS MCP SERVER, which `/api/frame/` does not cover (ported from
+# upstream 0.1.413, T3662; here since 2026-12-11). Claude Code 2.1.341 dropped
+# the built-in Artifact tool: its `mcp__claude-artifacts__*` tools POST
+# `/api/artifacts/mcp` with the OAuth bearer, and each upload PUTs the ticket
+# that call minted to `/api/artifacts/mcp/upload/<id>`. Traced on Oracle,
+# 2026-12-11: `POST /api/artifacts/mcp pinned=False swapped=False`, and a
+# Design canvas landed on the ACTIVE account (cswap slot 7) while the browser,
+# on the pin, was sent to a login. The upload carries that bearer or none,
+# never a session JWT, so unlike `/worker` it is swapped with the call that
+# minted it. `pre-publish/<id>` is the 2.1.341 binary's other server path
+# under this route (`^/api/artifacts/mcp/pre-publish/[A-Za-z0-9_-]{1,256}$`),
+# the same server and the same owner. EXACT: the route, or one id segment
+# under `upload/` or `pre-publish/`, each with its `?` form; never a prefix.
+_ARTIFACTS_MCP = re.compile(
+    r"^/api/artifacts/mcp(?:/(?:upload|pre-publish)/[^/?]+)?(?:\?|$)")
+
+
 def is_pinned_route(path: str, ua: str = "") -> bool:
     """Whether a request path's bearer must be swapped to the pinned account.
 
@@ -3799,6 +3816,8 @@ def is_pinned_route(path: str, ua: str = "") -> bool:
         # pin whatever is added beside it next.
         or path == "/api/oauth/file_upload"
         or path.startswith("/api/oauth/file_upload?")
+        # The artifacts MCP server and its uploads: `_ARTIFACTS_MCP`.
+        or bool(_ARTIFACTS_MCP.match(path))
     )
 
 
@@ -3807,7 +3826,10 @@ def is_artifact_route(path: str) -> bool:
     requirement 13): a refused swap here relays the pin's own answer instead
     of resending as the session's active account. The two prefixes rc_six_gate
     row 13 counts a `fell-back` on."""
-    return path.startswith(("/api/frame/", "/api/oauth/files/"))
+    # And the artifacts MCP server (`_ARTIFACTS_MCP`): its publish is how an
+    # artifact lands on the wrong account when it is resent as the session.
+    return (path.startswith(("/api/frame/", "/api/oauth/files/"))
+            or bool(_ARTIFACTS_MCP.match(path)))
 
 
 @dataclass(frozen=True)
